@@ -16,7 +16,7 @@ def catalog():
         'name': 'name COLLATE NOCASE ASC',
         'new': 'created_at DESC',
     }.get(sort, 'created_at DESC')
-    sql = "SELECT * FROM products WHERE active=1 AND moderation_status='approved' AND is_adult=0"
+    sql = "SELECT * FROM products WHERE active=1 AND moderation_status='approved'"
     args = []
     if search:
         sql += ' AND (name LIKE ? OR description LIKE ? OR category LIKE ?)'
@@ -26,7 +26,7 @@ def catalog():
         args.append(category)
     products = get_db().execute(sql + ' ORDER BY ' + order, args).fetchall()
     categories = get_db().execute(
-        "SELECT DISTINCT category FROM products WHERE active=1 AND moderation_status='approved' AND is_adult=0 ORDER BY category"
+        "SELECT DISTINCT category FROM products WHERE active=1 AND moderation_status='approved' ORDER BY category"
     ).fetchall()
     return render_template(
         'pages/catalog.html', products=products, search=search,
