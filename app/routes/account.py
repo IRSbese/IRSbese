@@ -100,7 +100,8 @@ def register():
                 session['user_id'] = cur.lastrowid
                 attach_user_cart(cur.lastrowid, guest_cart)
                 flash('Аккаунт создан. Добро пожаловать!', 'success')
-                return redirect(url_for('account.account'))
+                target = request.form.get('next', '')
+                return redirect(target if target.startswith('/') and not target.startswith('//') else url_for('account.account'))
             except Exception as error:
                 db.rollback()
                 if 'UNIQUE' in str(error).upper():
