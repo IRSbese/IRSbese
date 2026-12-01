@@ -1,1 +1,58 @@
-{% extends 'base.html' %}{% block title %}Оформление заказа — IRSbese{% endblock %}{% block content %}<div class="page-head compact"><span class="eyebrow">IRSBESE / ОФОРМЛЕНИЕ</span><h1>Почти готово.</h1><p>Оставь контактные данные, чтобы оформить заказ.</p></div><div class="checkout-layout"><form method="post" class="form-card"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><label>Имя и фамилия<input name="name" required maxlength="100" placeholder="Как к вам обращаться"></label>{% if form_errors.get('name') %}<small class="field-error">{{ form_errors['name'] }}</small>{% endif %}<label>Телефон<input name="phone" required maxlength="40" placeholder="+7 900 000-00-00"></label>{% if form_errors.get('phone') %}<small class="field-error">{{ form_errors['phone'] }}</small>{% endif %}<label>Способ доставки<select name="delivery_method" required><option value="Курьер">Курьер</option><option value="Самовывоз">Самовывоз</option></select></label>{% if form_errors.get('delivery') %}<small class="field-error">{{ form_errors['delivery'] }}</small>{% endif %}<label>Адрес / пункт выдачи<input name="address" required maxlength="250" placeholder="Город, улица, дом"></label>{% if form_errors.get('address') %}<small class="field-error">{{ form_errors['address'] }}</small>{% endif %}<label>Комментарий<textarea name="comment" rows="3" maxlength="500" placeholder="Дополнительная информация"></textarea></label><button class="button primary wide">Подтвердить заказ ↗</button><p class="form-note">{% if payments_enabled %}После создания заказа ты перейдёшь на защищённую страницу оплаты ЮKassa.{% else %}Онлайн-оплата пока отключена. Способ оплаты согласовывается отдельно.{% endif %}</p></form><aside class="summary-card"><span class="eyebrow">СОСТАВ ЗАКАЗА</span>{% for row in rows %}<div class="summary-line"><span>{{ row['product']['name'] }} × {{ row['quantity'] }}</span><b>{{ '%.0f'|format(row['line_total']) }} ₽</b></div>{% endfor %}<div class="summary-total"><span>Итого</span><b>{{ '%.0f'|format(total) }} ₽</b></div></aside></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Оформление заказа — IRSbese{% endblock %}
+{% block content %}
+<div class="page-head compact">
+    <span class="eyebrow">IRSBESE / ОФОРМЛЕНИЕ</span>
+    <h1>Почти готово.</h1>
+    <p>Оставь контактные данные, чтобы оформить заказ.</p>
+</div>
+<div class="checkout-layout">
+    <form method="post" class="form-card">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="checkout_token" value="{{ checkout_token }}">
+        <label>Имя и фамилия
+            <input name="name" required maxlength="100" placeholder="Как к вам обращаться" value="{{ values.get('name', profile_name) }}">
+        </label>
+        {% if form_errors.get('name') %}<small class="field-error">{{ form_errors['name'] }}</small>{% endif %}
+        <label>Телефон
+            <input name="phone" required maxlength="40" placeholder="+7 900 000-00-00" value="{{ values.get('phone', profile_phone or '') }}">
+        </label>
+        {% if form_errors.get('phone') %}<small class="field-error">{{ form_errors['phone'] }}</small>{% endif %}
+        <label>Способ доставки
+            <select name="delivery_method" required>
+                <option value="Курьер" {% if values.get('delivery_method', 'Курьер') == 'Курьер' %}selected{% endif %}>Курьер</option>
+                <option value="Самовывоз" {% if values.get('delivery_method') == 'Самовывоз' %}selected{% endif %}>Самовывоз</option>
+            </select>
+        </label>
+        {% if form_errors.get('delivery') %}<small class="field-error">{{ form_errors['delivery'] }}</small>{% endif %}
+        {% if addresses %}
+        <label>Сохранённые адреса
+            <select name="address_id" id="saved-address">
+                <option value="">Ввести новый адрес</option>
+                {% for item in addresses %}
+                <option value="{{ item['id'] }}" data-address="{{ item['address'] }}" {% if values.get('address_id')|string == item['id']|string %}selected{% endif %}>{{ item['address'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        <label>Адрес / пункт выдачи
+            <input name="address" id="delivery-address" required maxlength="250" placeholder="Город, улица, дом" value="{{ values.get('address', '') }}">
+        </label>
+        {% if form_errors.get('address') %}<small class="field-error">{{ form_errors['address'] }}</small>{% endif %}
+        <label style="display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" name="save_address" value="1" style="width:auto;">
+            Сохранить этот адрес для следующих заказов
+        </label>
+        <label>Комментарий
+            <textarea name="comment" rows="3" maxlength="500" placeholder="Дополнительная информация">{{ values.get('comment', '') }}</textarea>
+        </label>
+        <button class="button primary wide">Подтвердить заказ ↗</button>
+        <p class="form-note">{% if payments_enabled %}После создания заказа ты перейдёшь на защищённую страницу оплаты ЮKassa.{% else %}Онлайн-оплата пока отключена. Способ оплаты согласовывается отдельно.{% endif %}</p>
+    </form>
+    <aside class="summary-card">
+        <span class="eyebrow">СОСТАВ ЗАКАЗА</span>
+        {% for row in rows %}<div class="summary-line"><span>{{ row['product']['name'] }} × {{ row['quantity'] }}</span><b>{{ '%.0f'|format(row['line_total']) }} ₽</b></div>{% endfor %}
+        <div class="summary-total"><span>Итого</span><b>{{ '%.0f'|format(total) }} ₽</b></div>
+    </aside>
+</div>
+{% endblock %}
