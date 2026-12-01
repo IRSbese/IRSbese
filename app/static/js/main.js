@@ -15,6 +15,15 @@ document.addEventListener('DOMContentLoaded', function () {
       toggle.setAttribute('aria-expanded', String(opened));
     });
   }
+  const savedAddress = document.getElementById('saved-address');
+  const deliveryAddress = document.getElementById('delivery-address');
+  if (savedAddress && deliveryAddress) {
+    savedAddress.addEventListener('change', function () {
+      const option = savedAddress.options[savedAddress.selectedIndex];
+      deliveryAddress.value = option.dataset.address || '';
+    });
+  }
+
   document.querySelectorAll('input[type="file"]').forEach(function (input) {
     input.addEventListener('change', function () {
       if (input.files && input.files[0] && input.files[0].size > 5 * 1024 * 1024) {
