@@ -332,5 +332,137 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(self.client.get('/payments/yookassa/webhook').status_code, 405)
 
 
+    def test_cart_plus_minus_controls_work_for_guest_and_respect_stock(self):
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        token = self.token('/cart')
+        response = self.client.post('/cart/increase/1', data={'_csrf': token}, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(get_db().execute("SELECT quantity FROM cart_items").fetchone(), None)
+        with self.client.session_transaction() as state:
+            self.assertEqual(state['cart']['1'], 2)
+        with self.app.app_context():
+            get_db().execute('UPDATE products SET stock=2 WHERE id=1')
+            get_db().commit()
+        token = self.token('/cart')
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        with self.client.session_transaction() as state:
+            self.assertEqual(state['cart']['1'], 2)
+        with self.app.app_context():
+            get_db().execute('UPDATE products SET stock=0 WHERE id=1')
+            get_db().commit()
+        token = self.token('/product/1')
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        with self.client.session_transaction() as state:
+            self.assertNotIn('1', state['cart'])
+
+    def test_cart_plus_minus_controls_persist_for_logged_in_user(self):
+        self.register(email='cart-controls@example.test')
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        token = self.token('/cart')
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        with self.app.app_context():
+            quantity = get_db().execute('SELECT quantity FROM cart_items WHERE user_id=1 AND product_id=1').fetchone()['quantity']
+            self.assertEqual(quantity, 2)
+        with self.app.app_context():
+            get_db().execute('UPDATE products SET stock=1 WHERE id=1')
+            get_db().commit()
+        token = self.token('/cart')
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        with self.app.app_context():
+            quantity = get_db().execute('SELECT quantity FROM cart_items WHERE user_id=1 AND product_id=1').fetchone()['quantity']
+            self.assertEqual(quantity, 1)
+            get_db().execute('UPDATE products SET stock=0 WHERE id=1')
+            get_db().commit()
+        token = self.token('/product/1')
+        self.client.post('/cart/increase/1', data={'_csrf': token})
+        with self.app.app_context():
+            self.assertIsNone(get_db().execute('SELECT quantity FROM cart_items WHERE user_id=1 AND product_id=1').fetchone())
+
+    def test_checkout_prefills_profile_name_and_phone(self):
+        token = self.token('/register')
+        self.client.post('/register', data={
+            '_csrf': token, 'name': 'Prefilled Buyer', 'phone': '+79990001122',
+            'password': 'strong-pass-123', 'role': 'buyer'
+        })
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        response = self.client.get('/checkout')
+        self.assertIn(b'value="Prefilled Buyer"', response.data)
+        self.assertIn(b'value="+79990001122"', response.data)
+
+    def test_checkout_saves_and_reuses_delivery_address(self):
+        self.register(email='address-save@example.test')
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        page = self.client.get('/checkout')
+        checkout_match = re.search(rb'name="checkout_token" value="([^"]+)"', page.data)
+        self.assertIsNotNone(checkout_match)
+        token = self.token('/checkout')
+        response = self.client.post('/checkout', data={
+            '_csrf': token, 'checkout_token': checkout_match.group(1).decode(),
+            'name': 'Test User', 'phone': '+79990001122', 'address': 'Москва, Тестовая 1',
+            'delivery_method': 'Курьер', 'save_address': '1'
+        })
+        self.assertIn(response.status_code, (302, 200))
+        with self.app.app_context():
+            saved = get_db().execute('SELECT id,address FROM delivery_addresses WHERE user_id=1').fetchone()
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved['address'], 'Москва, Тестовая 1')
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        response = self.client.get('/checkout')
+        self.assertIn('Москва, Тестовая 1', response.data.decode('utf-8'))
+        with self.app.app_context():
+            saved_id = get_db().execute('SELECT id FROM delivery_addresses WHERE user_id=1').fetchone()['id']
+        checkout_token_match = re.search(rb'name="checkout_token" value="([^"]+)"', response.data)
+        self.assertIsNotNone(checkout_token_match)
+        token = self.token('/checkout')
+        self.client.post('/checkout', data={
+            '_csrf': token, 'checkout_token': checkout_token_match.group(1).decode(),
+            'name': 'Test User', 'phone': '+79990001122', 'address_id': str(saved_id),
+            'address': '', 'delivery_method': 'Курьер'
+        })
+        with self.app.app_context():
+            order = get_db().execute('SELECT address FROM orders ORDER BY id DESC LIMIT 1').fetchone()
+            self.assertEqual(order['address'], 'Москва, Тестовая 1')
+
+    def test_checkout_repeated_submission_does_not_create_duplicate_order(self):
+        self.register(email='checkout-repeat@example.test')
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        page = self.client.get('/checkout')
+        match = re.search(rb'name="checkout_token" value="([^"]+)"', page.data)
+        self.assertIsNotNone(match)
+        checkout_token = match.group(1).decode()
+        form_token = self.token('/checkout')
+        data = {
+            '_csrf': form_token, 'checkout_token': checkout_token, 'name': 'Buyer',
+            'phone': '+79990000000', 'address': 'Test street 1', 'delivery_method': 'Курьер'
+        }
+        self.client.post('/checkout', data=data)
+        with self.app.app_context():
+            self.assertEqual(get_db().execute('SELECT COUNT(*) FROM orders').fetchone()[0], 1)
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        with self.client.session_transaction() as state:
+            state['checkout_token'] = checkout_token
+        self.client.post('/checkout', data=data)
+        with self.app.app_context():
+            self.assertEqual(get_db().execute('SELECT COUNT(*) FROM orders').fetchone()[0], 1)
+
+    def test_cart_controls_have_independent_csrf_forms(self):
+        token = self.token('/product/1')
+        self.client.post('/cart/add/1', data={'_csrf': token})
+        response = self.client.get('/cart')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'action="/cart/increase/1"', response.data)
+        self.assertIn(b'action="/cart/decrease/1"', response.data)
+        self.assertGreaterEqual(response.data.count(b'name="_csrf"'), 3)
+
+
 if __name__ == '__main__':
     unittest.main()
