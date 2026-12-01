@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE TABLE IF NOT EXISTS orders (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
+ checkout_token TEXT UNIQUE,
  user_id INTEGER NOT NULL REFERENCES users(id),
  total REAL NOT NULL,
  status TEXT NOT NULL DEFAULT 'Новый',
@@ -50,6 +51,13 @@ CREATE TABLE IF NOT EXISTS order_items (
  product_name TEXT NOT NULL,
  price REAL NOT NULL,
  quantity INTEGER NOT NULL CHECK(quantity > 0)
+);
+CREATE TABLE IF NOT EXISTS delivery_addresses (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ address TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(user_id, address)
 );
 CREATE TABLE IF NOT EXISTS cart_items (
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -102,7 +110,7 @@ def _migrate_columns(db):
             'moderation_status': "TEXT NOT NULL DEFAULT 'approved'",
             'is_adult': 'INTEGER NOT NULL DEFAULT 0'
         },
-        'orders': {'delivery_method': "TEXT NOT NULL DEFAULT 'Курьер'"},
+        'orders': {'delivery_method': "TEXT NOT NULL DEFAULT 'Курьер'", 'checkout_token': 'TEXT'},
     }
     for table, columns in additions.items():
         existing = {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}
@@ -129,6 +137,8 @@ def _migrate_columns(db):
         db.commit()
         db.execute('PRAGMA foreign_keys=ON')
     db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL AND phone <> ""')
+    db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_checkout_token ON orders(checkout_token) WHERE checkout_token IS NOT NULL')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_delivery_addresses_user ON delivery_addresses(user_id, created_at DESC)')
     db.execute('CREATE INDEX IF NOT EXISTS idx_products_catalog ON products(active, moderation_status, category, created_at)')
     db.commit()
 
