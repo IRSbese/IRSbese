@@ -483,5 +483,48 @@ class MarketplaceTests(unittest.TestCase):
             self.assertNotIn('user_id', state)
 
 
+
+    def test_yookassa_retry_reuses_persisted_idempotence_key(self):
+        from app.payment_service import PaymentError
+        self.app.config.update(PAYMENTS_ENABLED=True, YOOKASSA_SHOP_ID='test-shop', YOOKASSA_SECRET_KEY='test-secret')
+        self.register(email='idempotence@example.test')
+        with self.app.app_context():
+            db = get_db()
+            db.execute("INSERT INTO orders(user_id,total,status,customer_name,phone,address) VALUES(1,100,'Ожидает оплаты','Buyer','1','Address')")
+            order_id = db.execute('SELECT id FROM orders').fetchone()['id']
+            db.commit()
+        with patch('app.routes.payments.yookassa_create', side_effect=[
+            PaymentError('temporary network error'),
+            {'id': 'pay_retry_1', 'status': 'pending', 'confirmation': {'confirmation_url': 'https://pay.example.test/retry'}}
+        ]) as create:
+            self.client.post(f'/payments/create/{order_id}', data={'_csrf': self.token('/account')})
+            self.client.post(f'/payments/create/{order_id}', data={'_csrf': self.token('/account')})
+        self.assertEqual(create.call_count, 2)
+        self.assertEqual(create.call_args_list[0].args[3], create.call_args_list[1].args[3])
+        with self.app.app_context():
+            payment = get_db().execute('SELECT idempotence_key,provider_payment_id FROM payments WHERE order_id=?', (order_id,)).fetchone()
+            self.assertTrue(payment['idempotence_key'])
+            self.assertEqual(payment['provider_payment_id'], 'pay_retry_1')
+
+    def test_seller_can_update_delivery_status_for_own_order(self):
+        self.register(role='seller', email='delivery-seller@example.test')
+        with self.app.app_context():
+            db = get_db()
+            db.execute("INSERT INTO products(seller_id,name,category,price,description,stock) VALUES(1,'Delivery item','Home',10,'Text',1)")
+            product_id = db.execute("SELECT id FROM products WHERE name='Delivery item'").fetchone()['id']
+            db.execute("INSERT INTO orders(user_id,total,customer_name,phone,address) VALUES(1,10,'Buyer','1','Address')")
+            order_id = db.execute('SELECT id FROM orders').fetchone()['id']
+            db.execute("INSERT INTO order_items(order_id,product_id,product_name,price,quantity) VALUES(?,?, 'Delivery item',10,1)", (order_id, product_id))
+            db.commit()
+        token = self.token('/seller')
+        response = self.client.post(f'/seller/order/{order_id}/delivery', data={
+            '_csrf': token, 'delivery_status': 'В пути'
+        }, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            status = get_db().execute('SELECT delivery_status FROM orders WHERE id=?', (order_id,)).fetchone()['delivery_status']
+            self.assertEqual(status, 'В пути')
+
+
 if __name__ == '__main__':
     unittest.main()
