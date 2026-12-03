@@ -41,7 +41,7 @@ class MarketplaceTests(unittest.TestCase):
         return self.client.post('/register', data={
             '_csrf': token, 'name': 'Test User', 'email': email,
             'password': 'strong-pass-123', 'role': role,
-            'company_name': 'Test Company' if role == 'seller' else '', 'inn': '1234567890' if role == 'seller' else ''
+            'company_name': 'Test Company' if role == 'seller' else '', 'inn': '7707083893' if role == 'seller' else ''
         }, follow_redirects=True)
 
     def test_home_catalog_and_product(self):
@@ -524,6 +524,13 @@ class MarketplaceTests(unittest.TestCase):
         with self.app.app_context():
             status = get_db().execute('SELECT delivery_status FROM orders WHERE id=?', (order_id,)).fetchone()['delivery_status']
             self.assertEqual(status, 'В пути')
+
+
+    def test_inn_checksum_validation(self):
+        from app.routes.account import is_valid_inn
+        self.assertTrue(is_valid_inn('7707083893'))
+        self.assertFalse(is_valid_inn('1234567890'))
+        self.assertFalse(is_valid_inn('770708389'))
 
 
 if __name__ == '__main__':
