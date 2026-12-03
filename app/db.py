@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS orders (
  user_id INTEGER NOT NULL REFERENCES users(id),
  total REAL NOT NULL,
  status TEXT NOT NULL DEFAULT 'Новый',
+ delivery_status TEXT NOT NULL DEFAULT 'Ожидает отправки',
  customer_name TEXT NOT NULL,
  phone TEXT NOT NULL,
  address TEXT NOT NULL,
@@ -138,6 +139,9 @@ def _migrate_columns(db):
         db.execute('ALTER TABLE users_new RENAME TO users')
         db.commit()
         db.execute('PRAGMA foreign_keys=ON')
+    order_columns = {row['name'] for row in db.execute('PRAGMA table_info(orders)')}
+    if 'delivery_status' not in order_columns:
+        db.execute("ALTER TABLE orders ADD COLUMN delivery_status TEXT NOT NULL DEFAULT 'Ожидает отправки'")
     payment_columns = {row['name'] for row in db.execute('PRAGMA table_info(payments)')}
     if 'idempotence_key' not in payment_columns:
         db.execute("ALTER TABLE payments ADD COLUMN idempotence_key TEXT NOT NULL DEFAULT ''")
