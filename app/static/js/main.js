@@ -15,6 +15,22 @@ document.addEventListener('DOMContentLoaded', function () {
       toggle.setAttribute('aria-expanded', String(opened));
     });
   }
+  const accountRole = document.querySelector('select[name="role"]');
+  const sellerFields = document.querySelector('[data-seller-fields]');
+  if (accountRole && sellerFields) {
+    const syncSellerFields = function () {
+      const isSeller = accountRole.value === 'seller';
+      sellerFields.hidden = !isSeller;
+      sellerFields.querySelectorAll('input').forEach(function (input) {
+        input.disabled = !isSeller;
+        input.required = isSeller;
+        if (!isSeller) input.value = '';
+      });
+    };
+    accountRole.addEventListener('change', syncSellerFields);
+    syncSellerFields();
+  }
+
   const savedAddress = document.getElementById('saved-address');
   const deliveryAddress = document.getElementById('delivery-address');
   if (savedAddress && deliveryAddress) {
