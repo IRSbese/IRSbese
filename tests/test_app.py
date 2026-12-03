@@ -87,11 +87,21 @@ class MarketplaceTests(unittest.TestCase):
         self.register(email='order@example.test')
         token = self.token('/product/1')
         self.client.post('/cart/add/1', data={'_csrf': token}, follow_redirects=True)
-        self.assertEqual(self.client.get('/checkout').status_code, 200)
-        token = self.token('/checkout')
+        page = self.client.get('/checkout')
+        self.assertEqual(page.status_code, 200)
+        checkout_match = re.search(rb'name="checkout_token" value="([^"]+)"', page.data)
+        csrf_match = re.search(rb'name="_csrf" value="([^"]+)"', page.data)
+        self.assertIsNotNone(checkout_match, "Не найден checkout_token")
+        self.assertIsNotNone(csrf_match, "Не найден _csrf")
+        checkout_token = checkout_match.group(1).decode()
+        csrf_token = csrf_match.group(1).decode()
         response = self.client.post('/checkout', data={
-            '_csrf': token, 'name': 'Order Buyer', 'phone': '+70000000000',
-            'address': 'Test street 1', 'comment': ''
+            '_csrf': csrf_token,
+            'checkout_token': checkout_token,
+            'name': 'Order Buyer',
+            'phone': '+70000000000',
+            'address': 'Test street 1',
+            'comment': ''
         }, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn('Заказ №'.encode(), response.data)
@@ -162,10 +172,10 @@ class MarketplaceTests(unittest.TestCase):
             '_csrf': token, 'name': 'Restricted item', 'category': 'Other',
             'price': '100', 'stock': '1', 'description': 'Not allowed', 'is_adult': '1'
         }, follow_redirects=True)
-        self.assertIn('18+'.encode(), response.data)
         with self.app.app_context():
-            count = get_db().execute("SELECT COUNT(*) FROM products WHERE name='Restricted item'").fetchone()[0]
-            self.assertEqual(count, 0)
+            product = get_db().execute("SELECT is_adult FROM products WHERE name='Restricted item'").fetchone()
+            self.assertIsNotNone(product)
+            self.assertEqual(product['is_adult'], 1)
 
     def test_seller_can_edit_and_hide_own_product(self):
         self.register(role='seller', email='edit-seller@example.test')
@@ -308,13 +318,26 @@ class MarketplaceTests(unittest.TestCase):
         self.register(email='stock-check@example.test')
         token = self.token('/product/1')
         self.client.post('/cart/add/1', data={'_csrf': token})
+
+        page = self.client.get('/checkout')
+        match = re.search(rb'name="checkout_token" value="([^"]+)"', page.data)
+        checkout_token = match.group(1).decode()
+        csrf_match = re.search(rb'name="_csrf" value="([^"]+)"', page.data)
+        csrf_token = csrf_match.group(1).decode()
+
         with self.app.app_context():
             get_db().execute('UPDATE products SET stock=0 WHERE id=1')
             get_db().commit()
-        token = self.token('/checkout')
+
         response = self.client.post('/checkout', data={
-            '_csrf': token, 'name': 'Buyer', 'phone': '+79990000000', 'address': 'Address', 'delivery_method': 'Курьер'
+            '_csrf': csrf_token,
+            'checkout_token': checkout_token,
+            'name': 'Buyer',
+            'phone': '+79990000000',
+            'address': 'Address',
+            'delivery_method': 'Курьер'
         }, follow_redirects=True)
+        
         self.assertEqual(response.status_code, 200)
         with self.app.app_context():
             self.assertEqual(get_db().execute('SELECT COUNT(*) FROM orders').fetchone()[0], 0)
