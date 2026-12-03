@@ -9,7 +9,7 @@
             
             {% if current_user %}
                 {% if current_user['role'] == 'seller' %}
-                    <a href="{{ url_for('seller.seller') }}">Кабинет продавца</a>
+                    <a href="{{ url_for('seller.become_seller') }}">Кабинет продавца</a>
                 {% endif %}
             {% else %}
                 <a href="{{ url_for('seller.become_seller') }}">Продавцам</a>
