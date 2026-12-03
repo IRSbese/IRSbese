@@ -160,46 +160,42 @@ def login():
     return render_template('pages/account/login.html', login_error='')
 
 
-@account_bp.route('/forgot-password', methods=['GET', 'POST'])
-def forgot_password():
-    if request.method == 'POST':
-        identifier = request.form.get('identifier', '').strip().lower()
-        user = get_db().execute('SELECT * FROM users WHERE lower(email)=? OR phone=?', (identifier, identifier)).fetchone()
-        if user and user['email'] and current_app.config.get('SMTP_HOST'):
-            raw = secrets.token_urlsafe(32)
-            digest = hashlib.sha256(raw.encode()).hexdigest()
-            expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-            db = get_db()
-            db.execute('INSERT INTO password_reset_tokens(user_id,token_hash,expires_at) VALUES(?,?,?)', (user['id'], digest, expires))
-            db.commit()
-            link = url_for('account.reset_password', token=raw, _external=True)
-            try:
-                _send_reset_email(user['email'], link)
-            except Exception:
-                current_app.logger.exception('Не удалось отправить письмо восстановления')
-        flash('Если аккаунт найден и почта доступна, инструкция отправлена.', 'info')
-        return redirect(url_for('account.login'))
-    return render_template('pages/account/forgot_password.html')
-
-
 @account_bp.route('/reset-password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     digest = hashlib.sha256(token.encode()).hexdigest()
-    row = get_db().execute('SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL', (digest,)).fetchone()
+    db = get_db()
+
+    row = db.execute('SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL', (digest,)).fetchone()
     if not row or datetime.fromisoformat(row['expires_at']) < datetime.now(timezone.utc):
         flash('Ссылка недействительна или устарела.', 'error')
         return redirect(url_for('account.forgot_password'))
+        
     if request.method == 'POST':
         password = request.form.get('password', '')
         if len(password) < 8:
             flash('Пароль должен содержать минимум 8 символов.', 'error')
         else:
-            db = get_db()
-            db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), row['user_id']))
-            db.execute('UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?', (row['id'],))
-            db.commit()
-            flash('Пароль изменён. Теперь войдите.', 'success')
-            return redirect(url_for('account.login'))
+            try:
+                db.execute('BEGIN IMMEDIATE')
+
+                cursor = db.execute(
+                    'UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL',
+                    (row['id'],)
+                )
+                if cursor.rowcount != 1:
+                    db.rollback()
+                    flash('Эта ссылка уже была использована. Запросите новую.', 'error')
+                    return redirect(url_for('account.forgot_password'))
+
+                db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), row['user_id']))
+                db.commit()
+                
+                flash('Пароль изменён. Теперь войдите.', 'success')
+                return redirect(url_for('account.login'))
+            except Exception:
+                db.rollback()
+                raise
+                
     return render_template('pages/account/reset_password.html')
 
 
