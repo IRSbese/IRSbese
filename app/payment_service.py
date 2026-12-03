@@ -3,7 +3,6 @@ import base64
 import json
 import urllib.error
 import urllib.request
-import uuid
 from flask import current_app
 
 
