@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
  company_name TEXT NOT NULL DEFAULT '',
  inn TEXT NOT NULL DEFAULT '',
  seller_status TEXT NOT NULL DEFAULT 'approved',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ session_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS products (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,7 +108,8 @@ def _migrate_columns(db):
     additions = {
         'users': {
             'phone': 'TEXT', 'company_name': "TEXT NOT NULL DEFAULT ''",
-            'inn': "TEXT NOT NULL DEFAULT ''", 'seller_status': "TEXT NOT NULL DEFAULT 'approved'"
+            'inn': "TEXT NOT NULL DEFAULT ''", 'seller_status': "TEXT NOT NULL DEFAULT 'approved'",
+            'session_version': 'INTEGER NOT NULL DEFAULT 1'
         },
         'products': {
             'moderation_status': "TEXT NOT NULL DEFAULT 'approved'",

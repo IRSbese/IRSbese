@@ -23,6 +23,13 @@ def login_required(view):
         if not session.get('user_id'):
             flash('Войдите в аккаунт, чтобы продолжить.', 'info')
             return redirect(url_for('account.login', next=request.path))
+
+        user = get_db().execute('SELECT session_version FROM users WHERE id=?', (session['user_id'],)).fetchone()
+        if not user or user['session_version'] != session.get('session_version'):
+            session.clear()
+            flash('Ваша сессия устарела. Войдите заново.', 'info')
+            return redirect(url_for('account.login'))
+            
         return view(*args, **kwargs)
     return wrapped
 
