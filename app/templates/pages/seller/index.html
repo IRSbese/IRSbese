@@ -11,6 +11,34 @@
     <a href="{{ url_for('seller.add_product') }}" class="button primary">+ Добавить товар</a>
 </div>
 
+<section class="seller-panel" style="margin-bottom:24px;">
+    <div class="seller-panel-head"><h2>Заказы покупателей</h2><span class="muted">{{ orders|length }} шт.</span></div>
+    {% if orders %}
+        {% for order in orders %}
+        <article class="seller-product-card" style="padding:16px; margin-bottom:12px;">
+            <div class="seller-product-info">
+                <h3>Заказ №{{ order['id'] }}</h3>
+                <p class="muted small">{{ order['customer_name'] }} · {{ order['phone'] }}</p>
+                <p class="muted small">{{ order['address'] }} · {{ order['delivery_method'] }}</p>
+                <p>{% for item in order_items[order['id']] %}{{ item['product_name'] }} × {{ item['quantity'] }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+                <p><b>Доставка: {{ order['delivery_status'] }}</b></p>
+            </div>
+            <form method="post" action="{{ url_for('seller.update_delivery_status', order_id=order['id']) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <select name="delivery_status" aria-label="Статус доставки заказа №{{ order['id'] }}">
+                    {% for status in ('Ожидает отправки', 'Передан в доставку', 'В пути', 'Доставлен') %}
+                    <option value="{{ status }}" {% if order['delivery_status'] == status %}selected{% endif %}>{{ status }}</option>
+                    {% endfor %}
+                </select>
+                <button class="button secondary" type="submit">Обновить статус</button>
+            </form>
+        </article>
+        {% endfor %}
+    {% else %}
+        <div class="empty-inline">Заказов с вашими товарами пока нет.</div>
+    {% endif %}
+</section>
+
 <div class="seller-panel">
     <div class="seller-panel-head">
         <h2>Мои товары</h2>
