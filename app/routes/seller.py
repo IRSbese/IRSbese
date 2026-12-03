@@ -42,8 +42,47 @@ def save_product_image(file):
 @seller_bp.route('/seller')
 @seller_required
 def seller():
-    products = get_db().execute('SELECT * FROM products WHERE seller_id=? ORDER BY id DESC', (session['user_id'],)).fetchall()
-    return render_template('pages/seller/index.html', products=products)
+    db = get_db()
+    products = db.execute('SELECT * FROM products WHERE seller_id=? ORDER BY id DESC', (session['user_id'],)).fetchall()
+    orders = db.execute(
+        '''SELECT DISTINCT o.* FROM orders o
+           JOIN order_items oi ON oi.order_id=o.id
+           JOIN products p ON p.id=oi.product_id
+           WHERE p.seller_id=? ORDER BY o.id DESC''',
+        (session['user_id'],)
+    ).fetchall()
+    order_items = {
+        order['id']: db.execute(
+            '''SELECT oi.product_name,oi.quantity FROM order_items oi
+               JOIN products p ON p.id=oi.product_id
+               WHERE oi.order_id=? AND p.seller_id=?''',
+            (order['id'], session['user_id'])
+        ).fetchall() for order in orders
+    }
+    return render_template('pages/seller/index.html', products=products, orders=orders, order_items=order_items)
+
+
+@seller_bp.route('/seller/order/<int:order_id>/delivery', methods=['POST'])
+@seller_required
+def update_delivery_status(order_id):
+    allowed = ('Ожидает отправки', 'Передан в доставку', 'В пути', 'Доставлен')
+    status = request.form.get('delivery_status', '')
+    if status not in allowed:
+        abort(400)
+    db = get_db()
+    owned_order = db.execute(
+        '''SELECT o.id FROM orders o
+           JOIN order_items oi ON oi.order_id=o.id
+           JOIN products p ON p.id=oi.product_id
+           WHERE o.id=? AND p.seller_id=? LIMIT 1''',
+        (order_id, session['user_id'])
+    ).fetchone()
+    if not owned_order:
+        abort(404)
+    db.execute('UPDATE orders SET delivery_status=? WHERE id=?', (status, order_id))
+    db.commit()
+    flash('Статус доставки обновлён.', 'success')
+    return redirect(url_for('seller.seller'))
 
 
 @seller_bp.route('/seller/add', methods=['GET', 'POST'])
