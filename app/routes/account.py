@@ -148,6 +148,7 @@ def login():
             guest_cart = session.get('cart', {})
             session.clear()
             session['user_id'] = user['id']
+            session['session_version'] = user['session_version']
             attach_user_cart(user['id'], guest_cart)
             flash('Вы вошли в аккаунт.', 'success')
             target = request.args.get('next', '')
@@ -187,7 +188,7 @@ def reset_password(token):
                     flash('Эта ссылка уже была использована. Запросите новую.', 'error')
                     return redirect(url_for('account.forgot_password'))
 
-                db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), row['user_id']))
+                db.execute('UPDATE users SET password_hash=?, session_version=session_version+1 WHERE id=?', (generate_password_hash(password), row['user_id']))
                 db.commit()
                 
                 flash('Пароль изменён. Теперь войдите.', 'success')
@@ -203,4 +204,16 @@ def reset_password(token):
 def logout():
     session.clear()
     flash('Вы вышли из аккаунта.', 'info')
+    return redirect(url_for('main.home'))
+
+
+@account_bp.route('/logout-all', methods=['POST'])
+def logout_all():
+    if not session.get('user_id'):
+        return redirect(url_for('account.login'))
+    db = get_db()
+    db.execute('UPDATE users SET session_version=session_version+1 WHERE id=?', (session['user_id'],))
+    db.commit()
+    session.clear()
+    flash('Вы вышли на всех устройствах.', 'success')
     return redirect(url_for('main.home'))
