@@ -1,5 +1,6 @@
 # ЧАСТЬ 5. Создание платежа и подтверждение статуса через API ЮKassa.
 import re
+import secrets
 from flask import Blueprint, current_app, abort, request, jsonify, redirect, url_for, flash, session, render_template
 from app.db import get_db
 from app.helpers import login_required
@@ -59,22 +60,41 @@ def create_payment(order_id):
         return redirect(url_for('account.account'))
     if payment and payment['confirmation_url'] and payment['status'] not in ('succeeded', 'canceled'):
         return redirect(payment['confirmation_url'])
+
+    # Ключ создаётся и сохраняется ДО сетевого запроса. При таймауте/повторе
+    # отправки ЮKassa получит тот же ключ для той же операции оплаты.
+    if not payment:
+        idempotence_key = secrets.token_urlsafe(32)
+        db.execute(
+            "INSERT INTO payments(order_id,idempotence_key,amount,status) VALUES(?,?,?,'pending')",
+            (order_id, idempotence_key, order['total'])
+        )
+    elif payment['status'] == 'canceled':
+        # Новая попытка после отменённого платежа — новая операция и новый ключ.
+        idempotence_key = secrets.token_urlsafe(32)
+        db.execute(
+            "UPDATE payments SET idempotence_key=?,provider_payment_id=NULL,confirmation_url='',amount=?,status='pending',updated_at=CURRENT_TIMESTAMP WHERE order_id=?",
+            (idempotence_key, order['total'], order_id)
+        )
+    elif not payment['idempotence_key']:
+        idempotence_key = secrets.token_urlsafe(32)
+        db.execute('UPDATE payments SET idempotence_key=? WHERE order_id=?', (idempotence_key, order_id))
+    else:
+        idempotence_key = payment['idempotence_key']
+    db.commit()
     try:
         result = yookassa_create(
             order['total'], order_id,
-            url_for('payments.payment_return', order_id=order_id, _external=True)
+            url_for('payments.payment_return', order_id=order_id, _external=True),
+            idempotence_key
         )
         confirmation_url = result.get('confirmation', {}).get('confirmation_url', '')
         if not result.get('id') or not confirmation_url.startswith('https://'):
             raise PaymentError('ЮKassa не вернула ссылку на оплату.')
         db.execute(
-            '''INSERT INTO payments(order_id,provider_payment_id,amount,status,confirmation_url)
-               VALUES(?,?,?,?,?)
-               ON CONFLICT(order_id) DO UPDATE SET
-               provider_payment_id=excluded.provider_payment_id,
-               amount=excluded.amount,status=excluded.status,
-               confirmation_url=excluded.confirmation_url,updated_at=CURRENT_TIMESTAMP''',
-            (order_id, result['id'], order['total'], result.get('status', 'pending'), confirmation_url)
+            '''UPDATE payments SET provider_payment_id=?,amount=?,status=?,confirmation_url=?,
+               updated_at=CURRENT_TIMESTAMP WHERE order_id=?''',
+            (result['id'], order['total'], result.get('status', 'pending'), confirmation_url, order_id)
         )
         db.commit()
         return redirect(confirmation_url)
