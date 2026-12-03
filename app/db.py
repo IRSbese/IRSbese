@@ -133,10 +133,11 @@ def _migrate_columns(db):
             phone TEXT UNIQUE, password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'buyer' CHECK(role IN ('buyer','seller')),
             company_name TEXT NOT NULL DEFAULT '', inn TEXT NOT NULL DEFAULT '',
-            seller_status TEXT NOT NULL DEFAULT 'approved', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            seller_status TEXT NOT NULL DEFAULT 'approved', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            session_version INTEGER NOT NULL DEFAULT 1
         )''')
-        db.execute('''INSERT INTO users_new(id,name,email,phone,password_hash,role,company_name,inn,seller_status,created_at)
-                      SELECT id,name,email,phone,password_hash,role,company_name,inn,seller_status,created_at FROM users''')
+        db.execute('''INSERT INTO users_new(id,name,email,phone,password_hash,role,company_name,inn,seller_status,created_at,session_version)
+                      SELECT id,name,email,phone,password_hash,role,company_name,inn,seller_status,created_at,1 FROM users''')
         db.execute('DROP TABLE users')
         db.execute('ALTER TABLE users_new RENAME TO users')
         db.commit()
