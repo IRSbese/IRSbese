@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS product_views (
 CREATE TABLE IF NOT EXISTS payments (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+ idempotence_key TEXT NOT NULL DEFAULT '',
  provider_payment_id TEXT UNIQUE,
  amount REAL NOT NULL,
  status TEXT NOT NULL DEFAULT 'pending',
@@ -136,6 +137,9 @@ def _migrate_columns(db):
         db.execute('ALTER TABLE users_new RENAME TO users')
         db.commit()
         db.execute('PRAGMA foreign_keys=ON')
+    payment_columns = {row['name'] for row in db.execute('PRAGMA table_info(payments)')}
+    if 'idempotence_key' not in payment_columns:
+        db.execute("ALTER TABLE payments ADD COLUMN idempotence_key TEXT NOT NULL DEFAULT ''")
     db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL AND phone <> ""')
     db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_checkout_token ON orders(checkout_token) WHERE checkout_token IS NOT NULL')
     db.execute('CREATE INDEX IF NOT EXISTS idx_delivery_addresses_user ON delivery_addresses(user_id, created_at DESC)')
