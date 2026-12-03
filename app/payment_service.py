@@ -34,7 +34,7 @@ def _request(method, path, payload=None, idempotence_key=None):
         raise PaymentError('Не удалось связаться с ЮKassa. Попробуйте позже.') from error
 
 
-def create_payment(amount, order_id, return_url):
+def create_payment(amount, order_id, return_url, idempotence_key):
     payload = {
         'amount': {'value': f'{float(amount):.2f}', 'currency': 'RUB'},
         'capture': True,
@@ -42,7 +42,7 @@ def create_payment(amount, order_id, return_url):
         'description': f'Оплата заказа IRSbese №{order_id}',
         'metadata': {'order_id': str(order_id)},
     }
-    return _request('POST', '/payments', payload, str(uuid.uuid4()))
+    return _request('POST', '/payments', payload, idempotence_key)
 
 
 def get_payment(payment_id):
