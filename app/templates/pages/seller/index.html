@@ -1,0 +1,105 @@
+{% extends 'base.html' %}
+{% block title %}Кабинет продавца — IRSbese{% endblock %}
+{% block content %}
+<div class="page-head compact">
+    <span class="eyebrow">IRSBESE / ПРОДАВЕЦ</span>
+    <h1>Твоя витрина.</h1>
+    <p>Управляй предложениями и добавляй новые товары.</p>
+</div>
+
+<div class="seller-actions-top">
+    <a href="{{ url_for('seller.add_product') }}" class="button primary">+ Добавить товар</a>
+</div>
+
+<section class="seller-panel" style="margin-bottom:24px;">
+    <div class="seller-panel-head"><h2>Заказы покупателей</h2><span class="muted">{{ orders|length }} шт.</span></div>
+    {% if orders %}
+        {% for order in orders %}
+        <article class="seller-product-card" style="padding:16px; margin-bottom:12px;">
+            <div class="seller-product-info">
+                <h3>Заказ №{{ order['id'] }}</h3>
+                <p class="muted small">{{ order['customer_name'] }} · {{ order['phone'] }}</p>
+                <p class="muted small">{{ order['address'] }} · {{ order['delivery_method'] }}</p>
+                <p>{% for item in order_items[order['id']] %}{{ item['product_name'] }} × {{ item['quantity'] }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+                <p><b>Доставка: {{ order['delivery_status'] }}</b></p>
+            </div>
+            <form method="post" action="{{ url_for('seller.update_delivery_status', order_id=order['id']) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <select name="delivery_status" aria-label="Статус доставки заказа №{{ order['id'] }}">
+                    {% for status in ('Ожидает отправки', 'Передан в доставку', 'В пути', 'Доставлен') %}
+                    <option value="{{ status }}" {% if order['delivery_status'] == status %}selected{% endif %}>{{ status }}</option>
+                    {% endfor %}
+                </select>
+                <button class="button secondary" type="submit">Обновить статус</button>
+            </form>
+        </article>
+        {% endfor %}
+    {% else %}
+        <div class="empty-inline">Заказов с вашими товарами пока нет.</div>
+    {% endif %}
+</section>
+
+<div class="seller-panel">
+    <div class="seller-panel-head">
+        <h2>Мои товары</h2>
+        <span class="muted">{{ products|length }} шт.</span>
+    </div>
+
+    {% if products %}
+        <div class="seller-product-list">
+            {% for product in products %}
+                <div class="seller-product-card">
+                    <div class="seller-product-image">
+                        {% if product['image'] %}
+                            <img src="{{ url_for('static', filename=product['image']) }}" alt="{{ product['name'] }}">
+                        {% else %}
+                            <div class="image-placeholder">✳</div>
+                        {% endif %}
+                        
+                        {% if product['is_adult'] %}
+                            <span class="badge badge-adult" style="background: #ff4d4d; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; margin-top: 5px; display: inline-block;">18+ Скрыто</span>
+                        {% elif not product['active'] %}
+                            <span class="badge badge-hidden" style="background: #999; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; margin-top: 5px; display: inline-block;">Скрыто</span>
+                        {% else %}
+                            <span class="badge badge-active" style="background: #2ecc71; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; margin-top: 5px; display: inline-block;">Активен</span>
+                        {% endif %}
+                    </div>
+
+                    <div class="seller-product-info">
+                        <span class="eyebrow">{{ product['category'] }}</span>
+                        <h3>{{ product['name'] }}</h3>
+                        <p class="price">{{ '%.0f'|format(product['price']) }} ₽</p>
+                        <p class="muted small">Остаток: {{ product['stock'] }} шт.</p>
+                    </div>
+
+                    <div class="seller-product-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span class="status-text" style="color: #888; margin-right: 5px;">
+                            {% if product['active'] %}Активен{% else %}Скрыт{% endif %}
+                        </span>
+                        
+                        <a href="{{ url_for('seller.edit_product', product_id=product['id']) }}" class="button secondary" style="padding: 5px 15px;">Изменить</a>
+                        
+                        <!-- Кнопка Скрыть/Показать -->
+                        <form method="post" action="{{ url_for('seller.toggle_product', product_id=product['id']) }}" style="margin: 0;">
+                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                            <button type="submit" class="button secondary" style="padding: 5px 15px;">
+                                {% if product['active'] %}Скрыть{% else %}Показать{% endif %}
+                            </button>
+                        </form>
+
+                        <form method="post" action="{{ url_for('seller.delete_product', product_id=product['id']) }}" style="margin: 0;" onsubmit="return confirm('Вы уверены, что хотите навсегда удалить товар «{{ product['name'] }}»?');">
+                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                            <button type="submit" class="button secondary" style="padding: 5px 15px; color: #ff4d4d; border-color: #ff4d4d;">Удалить</button>
+                        </form>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <p>У вас пока нет товаров. Добавьте первый товар, чтобы начать продавать.</p>
+            <a href="{{ url_for('seller.add_product') }}" class="button primary">Добавить товар</a>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
