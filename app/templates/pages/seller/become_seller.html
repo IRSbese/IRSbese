@@ -1,18 +1,36 @@
 {% extends 'base.html' %}
-{% block title %}Стать продавцом — IRSbese{% endblock %}
+{% block title %}Продавцам — IRSbese{% endblock %}
 {% block content %}
 <div class="page-head compact">
     <span class="eyebrow">IRSBESE / ПРОДАВЦАМ</span>
-    <h1>Начни продавать на IRSbese.</h1>
-    <p>Размещай свои товары, управляй витриной и находи новых клиентов.</p>
+    <h1>Ваша витрина на IRSbese.</h1>
+    <p>Размещайте товары, управляйте предложениями и принимайте заказы покупателей на одной площадке.</p>
 </div>
 
-<div style="background: #fff; padding: 40px; border-radius: 12px; border: 1px solid #eaeaea; text-align: center; max-width: 600px; margin: 0 auto;">
-    <h2>Как это работает?</h2>
-    <p style="color: #666; margin-bottom: 30px;">Зарегистрируйтесь как продавец, укажите данные компании и ИНН, после чего вы сможете добавлять товары.</p>
-    
-    <a href="{{ url_for('account.register') }}?role=seller" class="button primary" style="background: #ff7636; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600;">
-        Зарегистрироваться как продавец
-    </a>
-</div>
+<section class="seller-panel" style="max-width:760px;margin:0 auto 24px;">
+    <h2>Что получает продавец</h2>
+    <ul>
+        <li>Собственную витрину с карточками товаров.</li>
+        <li>Возможность добавлять, редактировать и скрывать свои предложения.</li>
+        <li>Просмотр заказов с товарами вашей витрины и ручное обновление статуса доставки.</li>
+        <li>Управление остатками и описаниями товаров.</li>
+    </ul>
+</section>
+
+<section class="seller-panel" style="max-width:760px;margin:0 auto 24px;">
+    <h2>Условия размещения</h2>
+    <ul>
+        <li>При регистрации выберите тип аккаунта «Продавец».</li>
+        <li>Укажите название компании и ИНН — система проверяет формат и контрольные цифры.</li>
+        <li>Заполняйте карточки с названием, категорией, описанием, ценой и остатком.</li>
+        <li>В MVP запрещено размещение товаров 18+; изображения принимаются в JPG, PNG или WEBP до 5 МБ.</li>
+        <li>Доставка на первом этапе управляется вручную: «Курьер» или «Самовывоз».</li>
+    </ul>
+</section>
+
+<section class="seller-panel" style="max-width:760px;margin:0 auto;text-align:center;">
+    <h2>Как начать</h2>
+    <p>Создайте аккаунт продавца, заполните данные компании, войдите в кабинет и добавьте первый товар. После регистрации вы сможете управлять только своей витриной и заказами с вашими товарами.</p>
+    <a href="{{ url_for('account.register', role='seller') }}" class="button primary">Стать продавцом</a>
+</section>
 {% endblock %}
