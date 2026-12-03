@@ -114,10 +114,22 @@ def register():
 @account_bp.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        identifier = request.form.get('identifier', '').strip().lower()
+        identifier = request.form.get('identifier', '').strip().lower()[:200]
         password = request.form.get('password', '')
-        user = get_db().execute('SELECT * FROM users WHERE lower(email)=? OR phone=?', (identifier, identifier)).fetchone()
+        db = get_db()
+        ip_address = (request.remote_addr or 'unknown')[:64]
+        identifier_hash = hashlib.sha256(identifier.encode('utf-8')).hexdigest()
+        attempts = db.execute(
+            "SELECT COUNT(*) FROM login_attempts WHERE attempted_at >= datetime('now','-15 minutes') AND (ip_address=? OR identifier_hash=?)",
+            (ip_address, identifier_hash)
+        ).fetchone()[0]
+        if attempts >= 5:
+            # Один и тот же ответ для блокировки, неверного пароля и неизвестного аккаунта.
+            return render_template('pages/account/login.html', login_error='Неверная почта, телефон или пароль. Попробуйте позже.')
+        user = db.execute('SELECT * FROM users WHERE lower(email)=? OR phone=?', (identifier, identifier)).fetchone()
         if user and check_password_hash(user['password_hash'], password):
+            db.execute('DELETE FROM login_attempts WHERE identifier_hash=?', (identifier_hash,))
+            db.commit()
             guest_cart = session.get('cart', {})
             session.clear()
             session['user_id'] = user['id']
@@ -125,8 +137,11 @@ def login():
             flash('Вы вошли в аккаунт.', 'success')
             target = request.args.get('next', '')
             return redirect(target if target.startswith('/') and not target.startswith('//') else url_for('account.account'))
+        db.execute('INSERT INTO login_attempts(ip_address,identifier_hash) VALUES(?,?)', (ip_address, identifier_hash))
+        db.execute("DELETE FROM login_attempts WHERE attempted_at < datetime('now','-1 day')")
+        db.commit()
         flash('Неверная почта, телефон или пароль.', 'error')
-        return render_template('pages/account/login.html', login_error='Проверьте почту/телефон и пароль.')
+        return render_template('pages/account/login.html', login_error='Неверная почта, телефон или пароль. Попробуйте позже.')
     return render_template('pages/account/login.html', login_error='')
 
 
