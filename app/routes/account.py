@@ -12,7 +12,7 @@ from app.helpers import login_required, attach_user_cart
 
 account_bp = Blueprint('account', __name__)
 EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
-PHONE_RE = re.compile(r'^\+?[0-9 ()-]{10,20}$')
+PHONE_RE = re.compile(r'^\+?[0-9 ()-]{10,20}')
 
 
 def _send_reset_email(email, link):
@@ -32,56 +32,36 @@ def _send_reset_email(email, link):
         smtp.send_message(message)
     return True
 
-
-def is_valid_inn(value):
-    """Проверяет контрольные цифры ИНН организации (10) и физлица/ИП (12)."""
-    if not value.isdigit():
-        return False
-    if len(value) == 10:
-        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
-        return sum(int(digit) * weight for digit, weight in zip(value[:9], weights)) % 11 % 10 == int(value[9])
-    if len(value) == 12:
-        first_weights = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
-        second_weights = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
-        first = sum(int(digit) * weight for digit, weight in zip(value[:10], first_weights)) % 11 % 10
-        second = sum(int(digit) * weight for digit, weight in zip(value[:11], second_weights)) % 11 % 10
-        return first == int(value[10]) and second == int(value[11])
-    return False
-
-
-@account_bp.route('/account')
-@login_required
-def account():
-    db = get_db()
-    user = db.execute('SELECT id,name,email,phone,role,company_name,inn,created_at FROM users WHERE id=?', (session['user_id'],)).fetchone()
-    orders = db.execute('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC', (session['user_id'],)).fetchall()
-    items = {order['id']: db.execute('SELECT * FROM order_items WHERE order_id=?', (order['id'],)).fetchall() for order in orders}
-    payments = {row['order_id']: row for row in db.execute('SELECT * FROM payments WHERE order_id IN (SELECT id FROM orders WHERE user_id=?)', (session['user_id'],)).fetchall()}
-    return render_template('pages/account/index.html', user=user, orders=orders, items=items, payments=payments)
-
-
 @account_bp.route('/account/profile', methods=['GET', 'POST'])
 @login_required
 def profile():
     db = get_db()
     user = db.execute('SELECT * FROM users WHERE id=?', (session['user_id'],)).fetchone()
+
     if request.method == 'POST':
         name = request.form.get('name', '').strip()[:80]
         phone = request.form.get('phone', '').strip()[:30]
+
         if len(name) < 2 or (phone and not PHONE_RE.match(phone)):
             flash('Проверьте имя и номер телефона.', 'error')
         else:
             try:
-                db.execute('UPDATE users SET name=?,phone=? WHERE id=?', (name, phone or None, session['user_id']))
+                db.execute(
+                    'UPDATE users SET name=?,phone=? WHERE id=?',
+                    (name, phone or None, session['user_id'])
+                )
                 db.commit()
                 flash('Профиль обновлён.', 'success')
                 return redirect(url_for('account.account'))
+
             except Exception as error:
                 db.rollback()
+
                 if 'UNIQUE' in str(error).upper():
                     flash('Этот номер уже используется.', 'error')
                 else:
                     raise
+
     return render_template('pages/account/profile.html', user=user)
 
 
@@ -140,6 +120,7 @@ def login():
             (ip_address, identifier_hash)
         ).fetchone()[0]
         if attempts >= 5:
+            # Один и тот же ответ для блокировки, неверного пароля и неизвестного аккаунта.
             return render_template('pages/account/login.html', login_error='Неверная почта, телефон или пароль. Попробуйте позже.')
         user = db.execute('SELECT * FROM users WHERE lower(email)=? OR phone=?', (identifier, identifier)).fetchone()
         if user and check_password_hash(user['password_hash'], password):
@@ -148,7 +129,6 @@ def login():
             guest_cart = session.get('cart', {})
             session.clear()
             session['user_id'] = user['id']
-            session['session_version'] = user['session_version']
             attach_user_cart(user['id'], guest_cart)
             flash('Вы вошли в аккаунт.', 'success')
             target = request.args.get('next', '')
@@ -161,59 +141,69 @@ def login():
     return render_template('pages/account/login.html', login_error='')
 
 
+@account_bp.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        identifier = request.form.get('identifier', '').strip().lower()
+        user = get_db().execute('SELECT * FROM users WHERE lower(email)=? OR phone=?', (identifier, identifier)).fetchone()
+        # Не раскрываем, существует ли аккаунт. Отправка доступна при настроенном SMTP и наличии email.
+        if user and user['email'] and current_app.config.get('SMTP_HOST'):
+            raw = secrets.token_urlsafe(32)
+            digest = hashlib.sha256(raw.encode()).hexdigest()
+            expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+            db = get_db()
+            db.execute('INSERT INTO password_reset_tokens(user_id,token_hash,expires_at) VALUES(?,?,?)', (user['id'], digest, expires))
+            db.commit()
+            link = url_for('account.reset_password', token=raw, _external=True)
+            try:
+                _send_reset_email(user['email'], link)
+            except Exception:
+                current_app.logger.exception('Не удалось отправить письмо восстановления')
+        flash('Если аккаунт найден и почта доступна, инструкция отправлена.', 'info')
+        return redirect(url_for('account.login'))
+    return render_template('pages/account/forgot_password.html')
+
+
 @account_bp.route('/reset-password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     digest = hashlib.sha256(token.encode()).hexdigest()
-    db = get_db()
-
-    row = db.execute('SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL', (digest,)).fetchone()
+    row = get_db().execute('SELECT * FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL', (digest,)).fetchone()
     if not row or datetime.fromisoformat(row['expires_at']) < datetime.now(timezone.utc):
         flash('Ссылка недействительна или устарела.', 'error')
         return redirect(url_for('account.forgot_password'))
-        
     if request.method == 'POST':
         password = request.form.get('password', '')
         if len(password) < 8:
             flash('Пароль должен содержать минимум 8 символов.', 'error')
         else:
-            try:
-                db.execute('BEGIN IMMEDIATE')
-
-                cursor = db.execute(
-                    'UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL',
-                    (row['id'],)
-                )
-                if cursor.rowcount != 1:
-                    db.rollback()
-                    flash('Эта ссылка уже была использована. Запросите новую.', 'error')
-                    return redirect(url_for('account.forgot_password'))
-
-                db.execute('UPDATE users SET password_hash=?, session_version=session_version+1 WHERE id=?', (generate_password_hash(password), row['user_id']))
-                db.commit()
-                
-                flash('Пароль изменён. Теперь войдите.', 'success')
-                return redirect(url_for('account.login'))
-            except Exception:
-                db.rollback()
-                raise
-                
+            db = get_db()
+            db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), row['user_id']))
+            db.execute('UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?', (row['id'],))
+            db.commit()
+            flash('Пароль изменён. Теперь войдите.', 'success')
+            return redirect(url_for('account.login'))
     return render_template('pages/account/reset_password.html')
+
+
+
+def is_valid_inn(value):
+    """Проверяет контрольные цифры ИНН организации (10) и физлица/ИП (12)."""
+    if not value.isdigit():
+        return False
+    if len(value) == 10:
+        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        return sum(int(digit) * weight for digit, weight in zip(value[:9], weights)) % 11 % 10 == int(value[9])
+    if len(value) == 12:
+        first_weights = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        second_weights = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        first = sum(int(digit) * weight for digit, weight in zip(value[:10], first_weights)) % 11 % 10
+        second = sum(int(digit) * weight for digit, weight in zip(value[:11], second_weights)) % 11 % 10
+        return first == int(value[10]) and second == int(value[11])
+    return False
 
 
 @account_bp.route('/logout', methods=['POST'])
 def logout():
     session.clear()
     flash('Вы вышли из аккаунта.', 'info')
-    return redirect(url_for('main.home'))
-
-
-@account_bp.route('/logout-all', methods=['POST'])
-def logout_all():
-    if not session.get('user_id'):
-        return redirect(url_for('account.login'))
-    db = get_db()
-    db.execute('UPDATE users SET session_version=session_version+1 WHERE id=?', (session['user_id'],))
-    db.commit()
-    session.clear()
-    flash('Вы вышли на всех устройствах.', 'success')
     return redirect(url_for('main.home'))
