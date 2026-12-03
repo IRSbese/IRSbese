@@ -464,5 +464,24 @@ class MarketplaceTests(unittest.TestCase):
         self.assertGreaterEqual(response.data.count(b'name="_csrf"'), 3)
 
 
+    def test_login_is_rate_limited_by_ip_and_identifier(self):
+        self.register(email='rate-limit@example.test')
+        self.client.post('/logout', data={'_csrf': self.token('/account')})
+        for _ in range(5):
+            token = self.token('/login')
+            response = self.client.post('/login', data={
+                '_csrf': token, 'identifier': 'rate-limit@example.test', 'password': 'wrong-password'
+            })
+            self.assertEqual(response.status_code, 200)
+        token = self.token('/login')
+        response = self.client.post('/login', data={
+            '_csrf': token, 'identifier': 'rate-limit@example.test', 'password': 'strong-pass-123'
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Попробуйте позже'.encode(), response.data)
+        with self.client.session_transaction() as state:
+            self.assertNotIn('user_id', state)
+
+
 if __name__ == '__main__':
     unittest.main()
