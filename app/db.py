@@ -93,12 +93,12 @@ CREATE INDEX IF NOT EXISTS idx_product_views_user ON product_views(user_id, view
 '''
 
 SEED = [
- ('Наушники беспроводные','Электроника',3490,'Удобные беспроводные наушники для музыки, учёбы и повседневных поездок.', 'img/products/headphones.svg',12),
- ('Рюкзак городской','Аксессуары',2190,'Вместительный городской рюкзак для учёбы и работы.', 'img/products/backpack.svg',8),
- ('Настольная лампа','Для дома',1590,'Лаконичная настольная лампа для рабочего места.', 'img/products/lamp.svg',15),
- ('Клавиатура механическая','Электроника',4290,'Удобная клавиатура для работы и игр.', 'img/products/keyboard.svg',7),
- ('Керамическая кружка','Для дома',690,'Минималистичная керамическая кружка.', 'img/products/mug.svg',20),
- ('Сумка через плечо','Аксессуары',1790,'Компактная сумка на каждый день.', 'img/products/bag.svg',10),
+    ('Наушники беспроводные', 'Электроника', 3490, 'Удобные беспроводные наушники для музыки, учёбы и повседневных поездок.', 'img/products/headphones.jpg', 12),
+    ('Рюкзак городской', 'Аксессуары', 2190, 'Вместительный городской рюкзак для учёбы и работы.', 'img/products/backpack.jpg', 8),
+    ('Настольная лампа', 'Для дома', 1590, 'Лаконичная настольная лампа для рабочего места.', 'img/products/lamp.jpg', 15),
+    ('Клавиатура механическая', 'Электроника', 4290, 'Удобная клавиатура для работы и игр.', 'img/products/keyboard.jpg', 7),
+    ('Керамическая кружка', 'Для дома', 690, 'Минималистичная керамическая кружка.', 'img/products/mug.jpg', 20),
+    ('Сумка через плечо', 'Аксессуары', 1790, 'Компактная сумка на каждый день.', 'img/products/bag.jpg', 10),
 ]
 
 
@@ -126,6 +126,13 @@ def _migrate_columns(db):
     # поддержать регистрацию по телефону без потери ID и связанных записей.
     email_info = next((row for row in db.execute('PRAGMA table_info(users)') if row['name'] == 'email'), None)
     if email_info and email_info['notnull']:
+        db.execute('CREATE INDEX IF NOT EXISTS idx_products_catalog ON products(active, moderation_status, category, created_at)')
+
+    for item in ('headphones', 'backpack', 'lamp', 'keyboard', 'mug', 'bag'):
+        db.execute(
+            "UPDATE products SET image=? WHERE image=?",
+            (f'img/products/{item}.jpg', f'img/products/{item}.svg')
+        )
         db.commit()
         db.execute('PRAGMA foreign_keys=OFF')
         db.execute('''CREATE TABLE users_new (

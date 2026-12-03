@@ -13,6 +13,25 @@ from app.helpers import login_required, attach_user_cart
 account_bp = Blueprint('account', __name__)
 EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
 PHONE_RE = re.compile(r'^\+?[0-9 ()-]{10,20}$')
+<<<<<<< HEAD
+=======
+
+
+def is_valid_inn(value):
+    """Проверяет контрольные цифры ИНН организации (10) и физлица/ИП (12)."""
+    if not value.isdigit():
+        return False
+    if len(value) == 10:
+        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        return sum(int(digit) * weight for digit, weight in zip(value[:9], weights)) % 11 % 10 == int(value[9])
+    if len(value) == 12:
+        first_weights = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        second_weights = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        first = sum(int(digit) * weight for digit, weight in zip(value[:10], first_weights)) % 11 % 10
+        second = sum(int(digit) * weight for digit, weight in zip(value[:11], second_weights)) % 11 % 10
+        return first == int(value[10]) and second == int(value[11])
+    return False
+>>>>>>> main
 
 
 def _send_reset_email(email, link):
@@ -199,6 +218,7 @@ def reset_password(token):
         if len(password) < 8:
             flash('Пароль должен содержать минимум 8 символов.', 'error')
         else:
+<<<<<<< HEAD
             try:
                 db.execute('BEGIN IMMEDIATE')
 
@@ -220,6 +240,14 @@ def reset_password(token):
                 db.rollback()
                 raise
                 
+=======
+            db = get_db()
+            db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), row['user_id']))
+            db.execute('UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?', (row['id'],))
+            db.commit()
+            flash('Пароль изменён. Теперь войдите.', 'success')
+            return redirect(url_for('account.login'))
+>>>>>>> main
     return render_template('pages/account/reset_password.html')
 
 
@@ -227,6 +255,7 @@ def reset_password(token):
 def logout():
     session.clear()
     flash('Вы вышли из аккаунта.', 'info')
+<<<<<<< HEAD
     return redirect(url_for('main.home'))
 
 
@@ -239,4 +268,6 @@ def logout_all():
     db.commit()
     session.clear()
     flash('Вы вышли на всех устройствах.', 'success')
+=======
+>>>>>>> main
     return redirect(url_for('main.home'))
